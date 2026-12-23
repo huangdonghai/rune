@@ -727,7 +727,7 @@ impl<'a> HlslWriter<'a> {
             return if a.is_empty() {
                 format!("(({sid})0)")
             } else {
-                format!("_ctor_{sid}({})", a.join(", "))
+                format!("_ctor_{sid}({})", self.ordered_ctor_args(callee, &a))
             };
         }
         if callee == "array"
@@ -758,7 +758,11 @@ impl<'a> HlslWriter<'a> {
                 return format!("(({hlsl_ty})0)");
             }
             if matches!(self.module.aliases.get(callee), Some(Type::Struct(_))) {
-                return format!("_ctor_{hlsl_ty}({})", a.join(", "));
+                let name = match self.module.aliases.get(callee) {
+                    Some(Type::Struct(name)) => name.as_str(),
+                    _ => hlsl_ty.as_str(),
+                };
+                return format!("_ctor_{hlsl_ty}({})", self.ordered_ctor_args(name, &a));
             }
             if a.len() == 1 {
                 return format!("(({hlsl_ty})({}))", a[0]);

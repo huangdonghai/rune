@@ -994,3 +994,62 @@ struct Grid { cells: array<array<f32, 2>, 3>, }
         assert!(err.message.contains("f16 in storage buffers"), "unexpected error: {err}");
     }
 }
+
+/// FXC numbers TEXCOORD registers in declaration order, and the vertex stage
+/// always writes `SV_Position` to the first one, so the fragment stage must
+/// reserve that register even when it never reads position.
+#[test]
+fn fragment_varyings_reserve_the_position_register() {
+    let src = r#"
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) v: vec4<f32> };
+@vertex fn vs() -> Out { return Out(vec4<f32>(0.0), vec4<f32>(1.0)); }
+struct Varying { @location(0) v: vec4<f32> };
+@fragment fn fs(v: Varying) -> @location(0) vec4<f32> { return v.v; }
+"#;
+    let hlsl = compile_to_hlsl(src, &HlslOptions::default()).expect("compile position register");
+    let position = hlsl
+        .source
+        .find("__rune_position : SV_Position")
+        .expect("fragment inputs declare position");
+    let varying = hlsl.source.find("Varying v").expect("varying parameter");
+    assert!(
+        position < varying,
+        "position must come first:\n{}",
+        hlsl.source
+    );
+    verify_hlsl_with_fxc("fragment_position_register", &hlsl.source, &hlsl.entry_points);
+}
+
+#[test]
+fn io_struct_fields_and_ctors_emit_in_canonical_order() {
+    let src = r#"
+struct Out {
+    @location(2) c: f32,
+    @builtin(position) pos: vec4<f32>,
+    @location(0) a: f32,
+};
+@vertex fn vs() -> Out {
+    return Out(1.0, vec4<f32>(0.0), 2.0);
+}
+"#;
+    let hlsl = compile_to_hlsl(src, &HlslOptions::default()).expect("compile canonical order");
+    let position = hlsl.source.find("float4 pos : SV_Position").expect("position field");
+    let a = hlsl.source.find("float a : TEXCOORD0").expect("a field");
+    let c = hlsl.source.find("float c : TEXCOORD2").expect("c field");
+    assert!(
+        position < a && a < c,
+        "fields sort position first, then by location:\n{}",
+        hlsl.source
+    );
+    assert!(
+        hlsl.source.contains("_ctor_Out(float4 _a1, float _a2, float _a0)"),
+        "constructor parameters follow the same order:\n{}",
+        hlsl.source
+    );
+    assert!(
+        hlsl.source.contains("_ctor_Out(((float4)(0.0)), 2.0, 1.0)"),
+        "call arguments are permuted with it:\n{}",
+        hlsl.source
+    );
+    verify_hlsl_with_fxc("canonical_io_order", &hlsl.source, &hlsl.entry_points);
+}

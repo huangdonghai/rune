@@ -363,10 +363,17 @@ impl<'a> HlslWriter<'a> {
         let mut has_array_field = false;
         let sid = hlsl_ident(&s.name);
         let mut split_mats: Vec<(String, u8, Scalar)> = Vec::new();
+        // Inter-stage IO structs declare their fields in canonical order so
+        // FXC assigns the same TEXCOORD registers in both stages.
+        let field_order: Vec<usize> = match (io_kind, layout) {
+            (Some(_), Some(sl)) => super::io::io_field_order(sl),
+            _ => (0..s.fields.len()).collect(),
+        };
         writeln!(self.out, "struct {sid} {{").ok();
         let mut cursor = 0u64;
         let mut pad_idx = 0u32;
-        for (idx, f) in s.fields.iter().enumerate() {
+        for idx in field_order.iter().copied() {
+            let f = &s.fields[idx];
             let fl = layout.and_then(|sl| sl.fields.get(idx));
             if is_buf && let Some(fl) = fl {
                 while cursor + 4 <= u64::from(fl.offset) {
@@ -426,15 +433,16 @@ impl<'a> HlslWriter<'a> {
         }
         if !has_array_field {
             write!(self.out, "{sid} _ctor_{sid}(").ok();
-            for (idx, f) in s.fields.iter().enumerate() {
-                if idx > 0 {
+            for (n, idx) in field_order.iter().copied().enumerate() {
+                if n > 0 {
                     self.out.push_str(", ");
                 }
-                write!(self.out, "{} _a{idx}", self.hlsl_type_expr(&f.ty)).ok();
+                write!(self.out, "{} _a{idx}", self.hlsl_type_expr(&s.fields[idx].ty)).ok();
             }
             writeln!(self.out, ") {{").ok();
             writeln!(self.out, "    {sid} _r = ({sid})0;").ok();
-            for (idx, f) in s.fields.iter().enumerate() {
+            for idx in field_order.iter().copied() {
+                let f = &s.fields[idx];
                 let fid = hlsl_ident(&f.name);
                 let fl = layout.and_then(|sl| sl.fields.get(idx));
                 if is_buf && let Some(fl) = fl && let Type::Mat(c, 2, _) = fl.ty {

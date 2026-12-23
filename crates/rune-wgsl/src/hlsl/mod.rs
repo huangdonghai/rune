@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Write as _};
 
 use super::ast::*;
-use super::check::{ConstValue, Type, ValidatedModule};
+use super::check::{ConstValue, EntryPointIo, FieldBinding, Type, ValidatedModule};
 mod bindings;
 mod builtins;
 mod helpers;
@@ -30,7 +30,7 @@ use bindings::{
 };
 use helpers::*;
 use io::{SpecialConstantsNames, hlsl_param_io, hlsl_return_io};
-use ptr::{PtrTarget, ScopeLog, ScopeUndo, collect_io_struct_kinds};
+use ptr::{PtrTarget, ScopeLog, ScopeUndo, collect_io_struct_kinds, resolve_io_struct_name};
 use super::{WgslError, WgslStage};
 
 /// Options controlling WGSL -> HLSL SM 5.1 translation.
@@ -317,10 +317,36 @@ impl<'a> HlslWriter<'a> {
         };
         let fn_name = if stage.is_some() { f.name.clone() } else { hlsl_ident(&f.name) };
         write!(self.out, "{ret_mod}{ret_ty} {fn_name}(").ok();
-        for (idx, p) in f.params.iter().enumerate() {
-            if idx > 0 {
+        // Fragment inputs declare SV_Position first and then their varyings by
+        // location: FXC numbers TEXCOORD registers in declaration order, and
+        // the vertex stage always writes SV_Position to the first one. A
+        // fragment shader that never reads position still declares it, so its
+        // varyings land on the same registers as the vertex stage's outputs.
+        let is_fragment = stage == Some(WgslStage::Fragment);
+        let rank = |idx: usize| -> (u8, u32) {
+            let io = ep.and_then(|e| e.inputs.get(idx));
+            self.param_rank(io, &f.params[idx].ty)
+        };
+        let param_order: Vec<usize> = if is_fragment {
+            let mut order: Vec<usize> = (0..f.params.len()).collect();
+            order.sort_by_key(|&idx| rank(idx));
+            order
+        } else {
+            (0..f.params.len()).collect()
+        };
+        let has_position = param_order.iter().any(|&idx| rank(idx).0 == 0);
+        let has_varying = param_order.iter().any(|&idx| rank(idx).0 == 1);
+        if is_fragment && !has_position && has_varying {
+            self.out.push_str("float4 __rune_position : SV_Position");
+            if !f.params.is_empty() {
                 self.out.push_str(", ");
             }
+        }
+        for (n, idx) in param_order.iter().copied().enumerate() {
+            if n > 0 {
+                self.out.push_str(", ");
+            }
+            let p = &f.params[idx];
             let (mods, sem) = if let Some(st) = stage {
                 hlsl_param_io(ep.and_then(|e| e.inputs.get(idx)), &p.attrs, st)
             } else {
@@ -356,6 +382,43 @@ impl<'a> HlslWriter<'a> {
         }
         self.out.push_str("}\n\n");
         Ok(())
+    }
+
+    /// Sort rank of an entry point parameter: `SV_Position` first, then
+    /// varyings by location, then anything else.
+    fn param_rank(&self, io: Option<&EntryPointIo>, ty: &TypeExpr) -> (u8, u32) {
+        if let Some(io) = io {
+            match io.binding.as_ref() {
+                Some(FieldBinding::Builtin(b)) if b == "position" => return (0, 0),
+                Some(FieldBinding::Location { location, .. }) => return (1, *location),
+                Some(FieldBinding::Builtin(_)) => return (3, 0),
+                None => {}
+            }
+        }
+        if let Some(name) = resolve_io_struct_name(self.module, ty)
+            && let Some(layout) = self.module.struct_layout(&name)
+        {
+            if layout.fields.iter().any(|field| {
+                matches!(
+                    field.binding.as_ref(),
+                    Some(FieldBinding::Builtin(b)) if b == "position"
+                )
+            }) {
+                return (0, 0);
+            }
+            let first = layout
+                .fields
+                .iter()
+                .filter_map(|field| match field.binding.as_ref() {
+                    Some(FieldBinding::Location { location, .. }) => Some(*location),
+                    _ => None,
+                })
+                .min();
+            if let Some(first) = first {
+                return (1, first);
+            }
+        }
+        (3, 0)
     }
 
     fn alloc_local_ident(&mut self, name: &str) -> String {

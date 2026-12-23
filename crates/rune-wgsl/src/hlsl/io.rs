@@ -9,7 +9,7 @@ use crate::WgslStage;
 use crate::ast::{AttrArg, Attribute, Expr, FnParam, Literal};
 use crate::check::{
     EntryPointInfo, EntryPointIo, FieldBinding, FieldLayout, InterpolationSampling,
-    InterpolationType, Type, ValidatedModule, is_integer_io_type,
+    InterpolationType, StructLayout, Type, ValidatedModule, is_integer_io_type,
 };
 
 use super::bindings::collect_stmt_local_names;
@@ -18,6 +18,43 @@ use super::ptr::resolve_io_struct_name;
 use super::{HlslWriter, IoKind};
 
 const SPECIAL_CONSTANTS_CBUFFER: &str = "_RuneSpecialConstants";
+
+/// Canonical inter-stage order of an IO struct's fields: `SV_Position` first,
+/// then `@location`s ascending, then the remaining fields as declared.
+///
+/// FXC assigns TEXCOORD registers in declaration order, so a vertex output and
+/// the fragment input it feeds only link when both declare the same order
+/// (`SHADER_LINKAGE_REGISTERINDEX` otherwise). Sorting both stages the same
+/// way makes that order canonical.
+pub(super) fn io_field_order(layout: &StructLayout) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..layout.fields.len()).collect();
+    let rank = |i: usize| -> (u8, u32) {
+        match layout.fields[i].binding.as_ref() {
+            Some(FieldBinding::Builtin(b)) if b == "position" => (0, 0),
+            Some(FieldBinding::Location { location, .. }) => (1, *location),
+            _ => (2, i as u32),
+        }
+    };
+    order.sort_by_key(|&i| rank(i));
+    order
+}
+
+impl HlslWriter<'_> {
+    /// The `_ctor_` arguments for `struct_name` in the same canonical order
+    /// its parameters are declared in; `args` as given for other structs.
+    pub(super) fn ordered_ctor_args(&self, struct_name: &str, args: &[String]) -> String {
+        if self.io_struct_kinds.contains_key(struct_name)
+            && let Some(layout) = self.module.struct_layout(struct_name)
+        {
+            let order = io_field_order(layout);
+            if order.len() == args.len() {
+                let ordered: Vec<&str> = order.iter().map(|&i| args[i].as_str()).collect();
+                return ordered.join(", ");
+            }
+        }
+        args.join(", ")
+    }
+}
 const SPECIAL_FIRST_VERTEX: &str = "_rune_first_vertex";
 const SPECIAL_FIRST_INSTANCE: &str = "_rune_first_instance";
 const SPECIAL_OTHER: &str = "_rune_special_other";

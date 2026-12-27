@@ -6,7 +6,7 @@ use crate::fonts::collection::{FamilyId, FontCollection as Collection};
 use crate::fonts::css::FontFamilyName;
 use crate::fonts::locale::{FallbackKey, Script};
 
-use super::{css_or_named, slot_resolves};
+use super::css_or_named;
 #[cfg(any(test, feature = "test-hooks"))]
 use super::{LoadedFiles, load_files};
 
@@ -289,10 +289,9 @@ fn family_covers_cjk(collection: &Collection, id: FamilyId) -> bool {
         .unwrap_or(false)
 }
 
-/// The CJK fonts in `files` as fallbacks after the app's, memory-mapped, so a 20 MB CJK
-/// collection costs a mapping, not a read. Every CJK fallback so far (`all`) is ordered again
-/// for each language, so a Japanese font loaded after a Chinese one still comes first for
-/// Japanese text.
+/// The CJK fonts in `files` as fallbacks, memory-mapped, so a 20 MB CJK collection costs a
+/// mapping, not a read. Every CJK fallback so far (`all`) is ordered again for each language, so
+/// a Japanese font loaded after a Chinese one still comes first for Japanese text.
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn register_system_cjk(
     collection: &mut Collection,
@@ -335,14 +334,12 @@ fn append_unique_fallbacks(collection: &mut Collection, key: FallbackKey, ids: &
 }
 
 impl FontState {
-    /// Registers CJK fallback families for all slots: the app's non-primary families, any
-    /// CJK-capable `sans` family absent from `mono` (so `Family::Mono` and inline `Span::mono()`
-    /// runs inherit it instead of drawing `.notdef`), and any loaded system CJK families not
-    /// already present in both `sans` and `mono`. When a slot still resolves to no family and no
-    /// bundled family is registered, includes the app's registered families so a host with no
-    /// system fonts falls back to a bundled font instead of measuring as zero. Run where the slots
-    /// are set.
-    pub fn sync_cjk_fallbacks(&mut self, slot: (&str, &str)) {
+    /// Registers CJK fallback families for all slots: any CJK-capable `sans` family absent from
+    /// `mono` (so `Family::Mono` and inline `Span::mono()` runs inherit it instead of drawing
+    /// `.notdef`), and any loaded system CJK families not already present in both `sans` and
+    /// `mono`. App-registered fonts not explicitly named in a slot are never added as CJK
+    /// fallbacks. Run where the slots are set.
+    pub fn sync_cjk_fallbacks(&mut self, _slot: (&str, &str)) {
         let collection = &self.fonts;
         let aliases = &self.family_aliases;
         let sans_ids = slot_family_ids(collection, aliases, &self.families.0);
@@ -351,9 +348,6 @@ impl FontState {
             if !dst.contains(&id) { dst.push(id); }
         }
         let mut next: Vec<FamilyId> = Vec::new();
-        for &id in &self.fallbacks.own_families {
-            if !sans_ids.contains(&id) && !mono_ids.contains(&id) { push_unique(&mut next, id); }
-        }
         for &id in &sans_ids {
             if !mono_ids.contains(&id) && !next.contains(&id) && family_covers_cjk(collection, id) {
                 next.push(id);
@@ -361,11 +355,6 @@ impl FontState {
         }
         for &id in &self.fallbacks.system_cjk {
             if !(sans_ids.contains(&id) && mono_ids.contains(&id)) { push_unique(&mut next, id); }
-        }
-        if (!slot_resolves(collection, aliases, slot.0) || !slot_resolves(collection, aliases, slot.1))
-            && !self.fallbacks.own_families.iter().any(|id| next.contains(id))
-        {
-            for &id in &self.fallbacks.own_families { push_unique(&mut next, id); }
         }
         if next != self.fallbacks.cjk_families {
             self.register_cjk_fallbacks(&next);

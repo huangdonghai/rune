@@ -246,6 +246,46 @@ fn system_cjk_matching_sans_slot_stays_registered_for_mono_and_across_switches()
     );
 }
 
+/// A CJK-capable app font that is only registered (not named in a family slot) must not become
+/// an automatic CJK fallback ahead of the system CJK family.
+#[test]
+fn unselected_registered_cjk_font_is_not_a_fallback() {
+    let app_cjk = make_test_font("App Heading CJK", &['测', '试'], false);
+    let sys_cjk = make_test_font("System CJK Fallback", &['测', '试'], false);
+    let mut ts = TextSystem::new_local(&[INTER], ("Inter", "ui-monospace"));
+    ts.font_state.symbol_families.clear();
+
+    let app_id = register_test_font(&mut ts, app_cjk);
+    ts.font_state.fallbacks.own_families.push(app_id);
+    ts.sync_cjk_fallbacks();
+    assert!(
+        !ts.font_state.fallbacks.cjk_families.contains(&app_id),
+        "unselected app CJK font must not enter cjk_families: {:?}",
+        ts.font_state.fallbacks.cjk_families
+    );
+    assert!(
+        ts.font_state
+            .fonts
+            .fallback_families(FallbackKey::new(Script::from_bytes(*b"Hani"), None))
+            .into_iter()
+            .all(|id| id != app_id),
+        "unselected app CJK font must not be registered as a Hani fallback"
+    );
+
+    let sys_id = register_test_font(&mut ts, sys_cjk);
+    ts.font_state.fallbacks.system_cjk.push(sys_id);
+    ts.sync_cjk_fallbacks();
+    assert_eq!(ts.font_state.fallbacks.cjk_families, vec![sys_id]);
+    let fallbacks: Vec<FamilyId> = ts
+        .font_state
+        .fonts
+        .fallback_families(FallbackKey::new(Script::from_bytes(*b"Hani"), None))
+        .into_iter()
+        .collect();
+    assert!(fallbacks.contains(&sys_id), "system CJK fallback must be registered: {fallbacks:?}");
+    assert!(!fallbacks.contains(&app_id), "app CJK font must stay out of Hani fallbacks: {fallbacks:?}");
+}
+
 /// End-to-end desktop check mirroring a Chinese Windows/macOS cold startup where `sans` is set
 /// to the platform's own CJK family and `mono` is a non-CJK font: an inline `Span::mono()` CJK
 /// filename inside a mixed paragraph must render zero `.notdef` glyphs on the very first layout.

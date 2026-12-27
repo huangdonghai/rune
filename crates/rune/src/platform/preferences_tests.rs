@@ -456,8 +456,8 @@ fn kwinrc_reduced_transparency_maps_plugins_blur_enabled() {
 }
 
 #[test]
-fn android_cross_window_blur_maps_to_reduced_transparency() {
-    assert!(android_cross_window_blur_is_reduced(Some(false)));
+fn android_cross_window_blur_does_not_map_to_reduced_transparency() {
+    assert!(!android_cross_window_blur_is_reduced(Some(false)));
     assert!(!android_cross_window_blur_is_reduced(Some(true)));
     assert!(!android_cross_window_blur_is_reduced(None));
 }

@@ -1,11 +1,12 @@
 //! Android Qualcomm Adreno workaround for short SPIR-V `OpEntryPoint` names.
 //!
 //! Certain Android proprietary Adreno Vulkan drivers (`libllvm-glnext.so`, e.g. Adreno
-//! 610/618/702) overflow the stack during `vkCreateGraphicsPipelines` when a single SPIR-V module
-//! contains two or more `OpEntryPoint` instructions with short names (`1..=3` UTF-8 bytes, such as
-//! `"vs"` and `"fs"`). Rewriting those names to `>= 4`-byte collision-free names right before
-//! `vkCreateShaderModule` covers precompiled `.spv` archives, runtime `rune-wgsl` compilation, and
-//! custom user shaders without regenerating archives or retaining SPIR-V bytes.
+//! 610/618/702, and Adreno 750 driver 0762.49) either overflow the stack during
+//! `vkCreateGraphicsPipelines` when an `OpEntryPoint` name is short (`1..=3` UTF-8 bytes, such as
+//! `"vs"`, `"fs"`, or `"vs"` beside longer fragment entry points), or fail shader linking with an
+//! internal symbol-map assertion. Rewriting those names to `>= 4`-byte collision-free names right
+//! before `vkCreateShaderModule` covers precompiled `.spv` archives, runtime `rune-wgsl`
+//! compilation, and custom user shaders without regenerating archives or retaining SPIR-V bytes.
 
 #![forbid(unsafe_code)]
 
@@ -88,13 +89,47 @@ fn pick_unique_name(base: &str, sites: &[EntrySite], chosen: &[(String, CString)
     None
 }
 
-/// Rewrites `1..=3`-byte `OpEntryPoint` names in `words` to collision-free `>= 4`-byte names when
-/// at least two such entry points exist in the module.
+/// Returns `true` when `words` has more than one `OpEntryPoint` for the same execution model
+/// (for example a shader module containing both `fs_down` and `fs_up` fragment entry points).
+/// Adreno's Vulkan driver fails to link pipelines built from such modules.
+pub(crate) fn has_multiple_entries_for_a_stage(words: &[u32]) -> bool {
+    if words.len() < SPIRV_HEADER_WORDS || words[0] != SPIRV_MAGIC {
+        return false;
+    }
+    let mut seen_stages = 0u64;
+    let mut i = SPIRV_HEADER_WORDS;
+    while i < words.len() {
+        let w = words[i];
+        let wc = (w >> 16) as usize;
+        let op = (w & 0xFFFF) as u16;
+        if wc == 0 || wc > words.len() - i {
+            return false;
+        }
+        if op == OP_ENTRY_POINT {
+            if wc < 4 {
+                return false;
+            }
+            let model = words[i + 1];
+            if model >= 64 {
+                return false;
+            }
+            let bit = 1u64 << model;
+            if seen_stages & bit != 0 {
+                return true;
+            }
+            seen_stages |= bit;
+        }
+        i += wc;
+    }
+    false
+}
+
+/// Rewrites `1..=3`-byte `OpEntryPoint` names in `words` to collision-free `>= 4`-byte names.
 ///
-/// Returns `None` without modifying or allocating rewritten SPIR-V when the trigger condition is
-/// not met or when `words` is malformed (letting `create_raw_shader_module` report the original
-/// error). Other instructions (`OpExecutionMode`, `OpName`, `OpDecorate`, etc.) reference entry
-/// points by `<id>`, which is preserved verbatim.
+/// Returns `None` without modifying or allocating rewritten SPIR-V when the module has no short
+/// entry point name or when `words` is malformed (letting `create_raw_shader_module` report the
+/// original error). Other instructions (`OpExecutionMode`, `OpName`, `OpDecorate`, etc.) reference
+/// entry points by `<id>`, which is preserved verbatim.
 pub(crate) fn rewrite_short_entry_points(words: &[u32]) -> Option<(Vec<u32>, EntryPointRenames)> {
     if words.len() < SPIRV_HEADER_WORDS
         || words[0] != SPIRV_MAGIC
@@ -126,7 +161,7 @@ pub(crate) fn rewrite_short_entry_points(words: &[u32]) -> Option<(Vec<u32>, Ent
         }
         i += wc;
     }
-    if short_count < 2 {
+    if short_count == 0 {
         return None;
     }
 

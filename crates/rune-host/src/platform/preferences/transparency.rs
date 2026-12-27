@@ -116,12 +116,12 @@ static CACHED_REDUCED_TRANSPARENCY: super::CachedPref<bool> = super::CachedPref:
     CACHED_REDUCED_TRANSPARENCY.late_changed()
 }
 
-/// Maps Android's `WindowManager.isCrossWindowBlurEnabled()` (API 31+) to Rune's
-/// `reduced_transparency` preference: `Some(false)` (window-level blurs disabled) maps to `true`,
-/// while `Some(true)` (blurs enabled) and `None` (API < 31 or unavailable) map to `false`.
+/// Android's `WindowManager.isCrossWindowBlurEnabled()` (API 31+) controls system cross-window
+/// blur effects (for example behind the notification shade), not an app's own `El::backdrop_blur`
+/// pipeline, so it does not report Rune's `reduced_transparency` preference.
 #[cfg(any(test, feature = "test-hooks", target_os = "android"))]
-#[doc(hidden)] pub fn android_cross_window_blur_is_reduced(blur_enabled: Option<bool>) -> bool {
-    blur_enabled == Some(false)
+#[doc(hidden)] pub fn android_cross_window_blur_is_reduced(_blur_enabled: Option<bool>) -> bool {
+    false
 }
 
 #[cfg(target_os = "android")]

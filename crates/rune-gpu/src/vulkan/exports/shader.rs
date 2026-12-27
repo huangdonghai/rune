@@ -184,20 +184,34 @@ impl Device {
         }
         let device_key = self.0.shared.key;
         if let Some(words) = lookup_builtin_spv_with_constants(src, &[]) {
-            return match VulkanShaderModule::from_spv(&self.0.shared, words) {
-                Ok(m) => ShaderModule::from_inner(ShaderModuleInner::Builtin {
-                    device_key,
-                    base: Some(Arc::new(m)),
-                    wgsl_source: Arc::from(src),
-                    #[cfg(feature = "wgsl-compiler")]
-                    shader_f16,
-                    variants: Mutex::new(Vec::new()),
-                }),
-                Err(err) => {
-                    report_vk_error(&self.0.shared.error_hub, &VulkanError::Shader(err));
-                    ShaderModule::invalid()
-                }
-            };
+            // Adreno fails to link pipelines whose shader module holds more than one entry point
+            // for the same stage (for example `backdrop_blur.wgsl` with `fs_down` + `fs_up`).
+            // Fall through to runtime WGSL compilation so `resolve_stage_module` emits a
+            // single-entry-point SPIR-V module per stage.
+            #[cfg(feature = "wgsl-compiler")]
+            let needs_single_stage_modules =
+                crate::vulkan::spv_entry::needs_short_entry_point_workaround(
+                    self.0.shared.physical_properties.vendor_id,
+                ) && crate::vulkan::spv_entry::has_multiple_entries_for_a_stage(words)
+                    && parse_prebuilt_blake3(src).is_none();
+            #[cfg(not(feature = "wgsl-compiler"))]
+            let needs_single_stage_modules = false;
+            if !needs_single_stage_modules {
+                return match VulkanShaderModule::from_spv(&self.0.shared, words) {
+                    Ok(m) => ShaderModule::from_inner(ShaderModuleInner::Builtin {
+                        device_key,
+                        base: Some(Arc::new(m)),
+                        wgsl_source: Arc::from(src),
+                        #[cfg(feature = "wgsl-compiler")]
+                        shader_f16,
+                        variants: Mutex::new(Vec::new()),
+                    }),
+                    Err(err) => {
+                        report_vk_error(&self.0.shared.error_hub, &VulkanError::Shader(err));
+                        ShaderModule::invalid()
+                    }
+                };
+            }
         }
         #[cfg(feature = "wgsl-compiler")]
         if parse_prebuilt_blake3(src).is_none()

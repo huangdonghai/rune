@@ -1,8 +1,8 @@
 //! Unit tests for the Android Adreno short SPIR-V `OpEntryPoint` rewriter.
 
 use super::spv_entry::{
-    QUALCOMM_VENDOR_ID, needs_short_entry_point_workaround_for, resolve_entry_cstr,
-    rewrite_short_entry_points,
+    QUALCOMM_VENDOR_ID, has_multiple_entries_for_a_stage, needs_short_entry_point_workaround_for,
+    resolve_entry_cstr, rewrite_short_entry_points,
 };
 use crate::builtin_spv::SPIRV_MAGIC;
 
@@ -86,21 +86,48 @@ fn vendor_gate_targets_android_qualcomm_only() {
 }
 
 #[test]
-fn skips_single_entry_or_single_short_entry_modules() {
+fn rewrites_single_and_mixed_short_entry_modules_but_skips_long_names() {
     let single = make_module(&[entry_point(0, 1, "vs", &[3, 4])]);
-    assert!(rewrite_short_entry_points(&single).is_none());
+    let (rw_single, rn_single) = rewrite_short_entry_points(&single).expect("rewritten single");
+    let e_single = parse_entries(&rw_single);
+    assert!(e_single[0].2.len() >= 4 && e_single[0].2 != "vs");
+    assert_eq!(e_single[0].3, vec![3, 4]);
+    assert_eq!(resolve_entry_cstr(&rn_single, "vs").unwrap().to_str().unwrap(), e_single[0].2);
 
     let one_short = make_module(&[
         entry_point(0, 1, "vs", &[3]),
         entry_point(4, 2, "fs_long", &[4]),
     ]);
-    assert!(rewrite_short_entry_points(&one_short).is_none());
+    let (rw_mixed, rn_mixed) = rewrite_short_entry_points(&one_short).expect("rewritten mixed");
+    let e_mixed = parse_entries(&rw_mixed);
+    assert!(e_mixed[0].2.len() >= 4 && e_mixed[0].2 != "vs");
+    assert_eq!(e_mixed[1].2, "fs_long");
+    assert_eq!(resolve_entry_cstr(&rn_mixed, "vs").unwrap().to_str().unwrap(), e_mixed[0].2);
+    assert_eq!(resolve_entry_cstr(&rn_mixed, "fs_long").unwrap().to_str().unwrap(), "fs_long");
 
     let both_long = make_module(&[
         entry_point(0, 1, "vvvv", &[]),
         entry_point(4, 2, "ffff", &[]),
     ]);
     assert!(rewrite_short_entry_points(&both_long).is_none());
+}
+
+#[test]
+fn detects_modules_with_multiple_entries_for_the_same_stage() {
+    let single_stage_each = make_module(&[
+        entry_point(0, 1, "vs", &[]),
+        entry_point(4, 2, "fs", &[]),
+    ]);
+    assert!(!has_multiple_entries_for_a_stage(&single_stage_each));
+
+    let two_fragments = make_module(&[
+        entry_point(0, 1, "vs", &[]),
+        entry_point(4, 2, "fs_down", &[]),
+        entry_point(4, 3, "fs_up", &[]),
+    ]);
+    assert!(has_multiple_entries_for_a_stage(&two_fragments));
+
+    assert!(!has_multiple_entries_for_a_stage(&[]));
 }
 
 #[test]
@@ -192,7 +219,7 @@ fn rejects_malformed_spirv_and_word_count_overflow_safely() {
     assert!(rewrite_short_entry_points(&[SPIRV_MAGIC, 0x0001_0300, 0, 1, 1]).is_none());
 
     // Prefix each malformed instruction with two valid short entries (`vs`, `fs`) so rejection is
-    // exercised independently of the `short_count < 2` early return.
+    // exercised independently of the no-short-entry early return.
     let vs = entry_point(0, 1, "vs", &[]);
     let fs = entry_point(4, 2, "fs", &[]);
     assert!(rewrite_short_entry_points(&make_module(&[vs.clone(), fs.clone()])).is_some());

@@ -110,6 +110,11 @@ impl WinIcon {
         Ok(Self { inner: Arc::new(RaiiIcon { handle }) })
     }
 
+    /// The owned `HICON` consumed by `WM_SETICON` or a window class registration.
+    pub(crate) fn raw_handle(&self) -> HICON {
+        self.inner.handle
+    }
+
     /// Assigns this icon to `hwnd`'s `Small` or `Big` slot via `WM_SETICON`.
     pub(crate) fn set_for_window(&self, hwnd: HWND, icon_type: IconType) {
         // SAFETY: `self.inner.handle` stays alive while retained by `WindowState`.

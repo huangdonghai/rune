@@ -7,7 +7,7 @@ use std::mem;
 use std::num::NonZeroIsize;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 
 use raw_window_handle::{
     DisplayHandle, HandleError, RawDisplayHandle, RawWindowHandle, Win32WindowHandle,
@@ -92,8 +92,22 @@ impl Win32Window {
     ) -> Result<Self, OsError> {
         let title = encode_wide(&attributes.title);
         let class_name = encode_wide(&attributes.windows.class_name);
+        // Windows 11's taskbar takes its button icon from the window class at
+        // creation, so carry the app's taskbar icon there (as the Flutter
+        // runner does with WNDCLASS.hIcon); WM_SETICON alone leaves the
+        // taskbar on the generic icon at high display scaling. Retain the
+        // owned HICON for the process lifetime, since the class keeps using it.
+        let class_icon = attributes
+            .windows
+            .taskbar_icon
+            .as_ref()
+            .or(attributes.window_icon.as_ref())
+            .and_then(|icon| WinIcon::from_icon(icon).ok());
         // SAFETY: registers the Win32 window class for `class_name`.
-        unsafe { register_window_class(&class_name) };
+        unsafe { register_window_class(&class_name, class_icon.as_ref()) };
+        if let Some(icon) = class_icon {
+            retain_class_icon(icon);
+        }
 
         let mut flags = WindowFlags::empty();
         flags.set(WindowFlags::MARKER_DECORATIONS, attributes.decorations);
@@ -713,17 +727,35 @@ impl InitData<'_> {
     }
 }
 
-pub(crate) unsafe fn register_window_class(class_name: &[u16]) {
+pub(crate) unsafe fn register_window_class(
+    class_name: &[u16],
+    icon: Option<&WinIcon>,
+) {
+    let handle = icon.map_or(ptr::null_mut(), WinIcon::raw_handle);
     let wc = WNDCLASSEXW {
         cbSize: mem::size_of::<WNDCLASSEXW>() as u32,
         style: CS_HREDRAW | CS_VREDRAW,
         lpfnWndProc: Some(public_window_callback),
         hInstance: get_instance_handle(),
+        hIcon: handle,
+        hIconSm: handle,
         lpszClassName: class_name.as_ptr(),
         ..Default::default()
     };
     // SAFETY: `class_name` is NUL-terminated UTF-16; duplicate registrations are harmless.
     let _ = unsafe { RegisterClassExW(&wc) };
+}
+
+/// Keeps the `HICON` registered as a window class's icon alive for the life
+/// of the process; the window class keeps referencing it after the window
+/// that registered the class is gone.
+fn retain_class_icon(icon: WinIcon) {
+    static CLASS_ICONS: OnceLock<Mutex<Vec<WinIcon>>> = OnceLock::new();
+    CLASS_ICONS
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(icon);
 }
 
 /// Whether creating a window with an initial `fullscreen` attribute should force-activate it.

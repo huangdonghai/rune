@@ -597,3 +597,58 @@ fn resting_wake_with_queued_input_refuses_to_rest_until_delivered() {
     assert!(!pg.has_input_waiting());
     assert_eq!(pg.playground_state::<HandlerClockApp>().unwrap().focuses.last().map(|(k, _)| *k), Some("two"));
 }
+
+#[derive(Default)]
+struct LongPressApp {
+    presses: usize,
+    drags: usize,
+}
+
+fn long_press_view(s: &LongPressApp, _: &mut Cx<LongPressApp>) -> El {
+    crate::el()
+        .key("card")
+        .absolute(20.0, 30.0)
+        .size(100.0, 80.0)
+        .on_long_press(|s: &mut LongPressApp, _, _| s.presses += 1)
+        .on_long_press_drag(|s: &mut LongPressApp, d: &mut crate::Drag, _| {
+            if d.phase == crate::Phase::Move {
+                s.drags += 1;
+            }
+        })
+}
+
+/// A resting window's due mouse long-press timer must ask for a frame: `poll_alone` doesn't
+/// spend frame-owned input timers, so without one `on_long_press` never fires on desktop.
+#[test]
+fn a_resting_window_s_due_mouse_long_press_asks_for_a_frame() {
+    let mut rt = Runtime::new(LongPressApp::default(), long_press_view, (200.0, 200.0), Env::default());
+    install_clock(&mut rt);
+    rt.frame(0.0);
+    rt.frame(crate::frame::clock::RESUME_STEP);
+    assert!(rt.rests());
+
+    rt.pointer_down(60.0, 55.0);
+    rt.frame(crate::frame::clock::RESUME_STEP);
+    assert!(rt.rests(), "holding the mouse rests the window until the long-press timer is due");
+    let due = rt.core().poll_wake_deadline().expect("the mouse long-press timer is armed");
+    assert_eq!(rt.state.presses, 0);
+
+    // Reach the armed timer as `Host::new_events_in_turn` would.
+    let clock = rt.frame.test_clock_mut().expect("test clock installed");
+    clock.seek(clock.now().max(due + 1e-4));
+    assert!(rt.rests(), "rest remains true at the timer deadline");
+    assert_eq!(
+        rt.resting_wake(),
+        Some(true),
+        "a due mouse long-press timer asks the host for a frame",
+    );
+    rt.resting_wake_frame(true);
+    rt.frame(crate::frame::clock::RESUME_STEP);
+    assert_eq!(rt.state.presses, 1, "the frame fires on_long_press");
+
+    rt.pointer_move(70.0, 60.0);
+    rt.frame(crate::frame::clock::RESUME_STEP);
+    assert!(rt.state.drags > 0, "the long-press drag stream continues on the held pointer");
+    rt.pointer_up(70.0, 60.0);
+    rt.frame(crate::frame::clock::RESUME_STEP);
+}

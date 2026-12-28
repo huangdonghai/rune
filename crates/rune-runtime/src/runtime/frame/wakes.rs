@@ -530,6 +530,23 @@ impl RuntimeCore {
         self.poll_wake_deadline_with(None)
     }
 
+    /// Whether a due frame-owned input timer wants a frame. `poll_alone` never spends these:
+    /// `frame_step` fires them, so a resting wake has to ask for a frame when one comes due or
+    /// mouse/touch long press never runs on an idle window.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)] pub fn frame_input_timer_due(&self, clock: f64) -> bool {
+        self.pointer.touch_hold_deadline().is_some_and(|d| d <= clock)
+            || self.pointer.touch_press_delay_deadline().is_some_and(|d| d <= clock)
+            || self.pointer.mouse_long_press_deadline().is_some_and(|d| d <= clock)
+            || self.pointer.gesture_arena_deadline().is_some_and(|d| d <= clock)
+            || self.pointer.press_repeat_due(clock)
+            || self.kbd.keymap.pending_due(clock)
+            || self.edit.paste_queue.pending_due(clock)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[doc(hidden)] pub fn frame_input_timer_due(&self, _clock: f64) -> bool { false }
+
     fn poll_wake_deadline_with(&self, next_frame_wake: Option<f64>) -> Option<f64> {
         next_frame_wake.into_iter()
             .chain(self.pointer.touch_hold_deadline())

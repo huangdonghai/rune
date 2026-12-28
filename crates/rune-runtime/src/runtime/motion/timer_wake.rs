@@ -720,17 +720,17 @@ impl RuntimeCore {
 
     /// A shown window's due timer. While the window rests, `poll` runs alone, as on a hidden
     /// window, and the result says whether that poll wants a frame: it changed what shows,
-    /// asked for a window frame, or asked for the next frame (`wake_after(ZERO)`). The host
-    /// answers with `resting_wake_frame`. `None` when anything else wants this frame, which
-    /// then draws as any other: motion, scrolls or a window frame in flight, queued input, a
-    /// hover or tooltip delay, a loop, a live value, `SurfaceDraw` content, or a poll stepping
-    /// every frame.
+    /// asked for a window frame, asked for the next frame (`wake_after(ZERO)`), or has a due
+    /// frame-owned input timer (such as mouse/touch long press) for `frame_step` to fire.
+    /// `None` when anything else wants this frame: motion, scrolls or a window frame in
+    /// flight, queued input, a hover or tooltip delay, a loop, a live value, `SurfaceDraw`,
+    /// or a poll stepping every frame. The host answers with `resting_wake_frame`.
     #[doc(hidden)] pub fn resting_wake(&mut self, app: &mut dyn AppDriver) -> Option<bool> {
         if !self.rests() { return None; }
         let stale = self.poll_alone(app);
         let steps = self.frame.pending.has_immediate_wake_at(self.clock, self.frame.wall_now_ns(self.clock));
         // A starved fill's wake draws the frame that resumes it; the poll alone never does.
-        Some(stale || self.host.window_frame.is_some() || self.host.window_opacity.is_some() || steps || self.commit.virtual_fill.resuming(self.clock) || self.commit.virtual_items.fill_resuming(self.clock))
+        Some(stale || self.host.window_frame.is_some() || self.host.window_opacity.is_some() || steps || self.frame_input_timer_due(self.clock) || self.commit.virtual_fill.resuming(self.clock) || self.commit.virtual_items.fill_resuming(self.clock))
     }
 
     /// Whether the host asked for a frame after `resting_wake`. That frame doesn't poll again

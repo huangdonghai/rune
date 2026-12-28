@@ -67,6 +67,24 @@ use settle::{evaluate_window_keep_active, window_frame_rests};
 /// The first frame's marks (`crate::marks`), for the first window to draw.
 static FIRST_BUILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 impl Host {
+    /// Updates the runtime's `Cx::window_resizing` flag from the native window's live-size state.
+    fn sync_window_resizing(&mut self) {
+        let Some(l) = &self.win else {
+            self.app.rt_mut().set_window_resizing(false);
+            return;
+        };
+        #[cfg(target_os = "windows")]
+        let live = crate::platform::win32::in_size_move(&l.window);
+        #[cfg(target_os = "macos")]
+        let live = crate::platform::macos::in_live_resize(&l.window);
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let live = {
+            let _ = &l.window;
+            false
+        };
+        self.app.rt_mut().set_window_resizing(live);
+    }
+
     #[doc(hidden)] pub fn redraw(&mut self) {
         self.draw(false)
     }
@@ -93,6 +111,7 @@ impl Host {
 
     fn draw_inner(&mut self, resizing: bool, from_display_tick: bool) {
         self.reset_frame_hold();
+        self.sync_window_resizing();
         if self.poll_gpu_loss() {
             return;
         }

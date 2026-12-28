@@ -95,6 +95,8 @@ use presentation::FitHold;
     /// The window's content top-left in desktop pixels, as its host last saw it (`Drag::screen_point`).
     #[doc(hidden)] pub window_pixels: Option<(i32, i32)>,
     #[doc(hidden)] pub window_focused: Option<bool>,
+    /// Whether the host reports a live native window resize/move drag (`Cx::window_resizing`).
+    #[doc(hidden)] pub window_resizing: bool,
     /// Whether the last committed base view (or a reused `memo` / `region`) read `Cx::window_focused`.
     #[doc(hidden)] pub window_focused_read: bool,
     /// Per-window focus/press state for classifying [`Tx::press_activation`].
@@ -435,6 +437,7 @@ impl HostState {
             window_origin: (0.0, 0.0),
             window_pixels: None,
             window_focused: None,
+            window_resizing: false,
             window_focused_read: false,
             press_activation: crate::input::press_activation::WindowFocusActivation::Unfocused,
             window_resting: false,

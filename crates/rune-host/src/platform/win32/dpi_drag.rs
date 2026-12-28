@@ -667,7 +667,10 @@ impl Win32ResizeModalHook for ResizeModalHook {
                 });
                 apply_modal_effects(hwnd, effects);
                 // SAFETY: `IsWindow` is a read-only liveness query on a thread-owned HWND.
-                if flush_pending_resize && unsafe { IsWindow(hwnd) } != 0 {
+                // Always schedule one follow-up paint so the host sees the drag end even when
+                // no surface resize was staged (`Cx::window_resizing` clears on that frame).
+                let _ = flush_pending_resize;
+                if unsafe { IsWindow(hwnd) } != 0 {
                     super::paint_wake::request_internal_paint(hwnd);
                 }
                 if let Some(wake) = wake

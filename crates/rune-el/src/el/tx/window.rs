@@ -715,6 +715,18 @@ impl Tx {
         self.window_maximized
     }
 
+    /// The window's content size in view points `(width, height)`, matching
+    /// [`Cx::window_size`](crate::Cx::window_size) for the current frame's poll or handler.
+    pub fn window_size(&self) -> (f32, f32) {
+        self.window_size
+    }
+
+    /// Whether the host is currently moving or sizing the native window frame
+    /// (`Cx::window_resizing`), available to `poll` and handlers without a view round trip.
+    pub fn window_resizing(&self) -> bool {
+        self.window_resizing
+    }
+
     /// Sets this window's programmatic pointer grab and cursor visibility mode
     /// ([`PointerMode`](crate::PointerMode)).
     ///

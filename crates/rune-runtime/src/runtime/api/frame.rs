@@ -143,6 +143,19 @@ impl<S: 'static> Runtime<S> {
         self.core().host.window_focused == Some(true)
     }
 
+    /// Sets whether this window is in a live native resize/move drag
+    /// (`Cx::window_resizing`). Hosts update this from the platform's resize loop.
+    #[inline(always)]
+    pub fn set_window_resizing(&mut self, resizing: bool) {
+        self.core_mut().set_window_resizing(resizing);
+    }
+
+    /// Whether the host reports a live native resize/move drag.
+    #[inline(always)]
+    pub fn window_resizing(&self) -> bool {
+        self.core().host.window_resizing
+    }
+
     #[inline(always)]
     #[doc(hidden)] pub fn keys_lost(&mut self) {
         self.with_scoped_driver(|core, app| core.keys_lost(app));

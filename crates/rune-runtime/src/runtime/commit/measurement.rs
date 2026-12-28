@@ -125,6 +125,7 @@ impl std::ops::DerefMut for MeasureTree<'_> {
     #[doc(hidden)] pub double_click_interval: f64,
     #[doc(hidden)] pub pointer_locked: bool,
     #[doc(hidden)] pub window_focused: bool,
+    #[doc(hidden)] pub window_resizing: bool,
     #[doc(hidden)] pub pointer_mode: crate::PointerMode,
     #[doc(hidden)] pub titlebar_inset: f32,
     #[doc(hidden)] pub chrome: crate::ChromeInsets,

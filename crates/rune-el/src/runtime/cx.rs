@@ -137,6 +137,7 @@ impl PrimaryPointer {
     pub double_click_interval: f64,
     #[doc(hidden)] pub pointer_locked: bool,
     pub window_focused: bool, pub window_focused_read: std::cell::Cell<bool>,
+    #[doc(hidden)] pub window_resizing: bool,
     #[doc(hidden)] pub pointer_mode: crate::PointerMode,
     pub reduced_motion: bool,
     #[doc(hidden)] pub time_scale: f32,
@@ -357,6 +358,7 @@ impl CxCore {
         crate::memo::read_window_focused(self.window_focused);
         self.window_focused
     }
+    #[doc(hidden)] pub fn window_resizing(&self) -> bool { self.window_resizing }
     #[doc(hidden)] pub fn caret(&self, key: &str) -> Option<[f32; 4]> {
         self.caret_read.set(true);
         let rect = caret_of(&self.caret, key);
@@ -735,6 +737,10 @@ impl<S> Cx<S> {
         /// automatically when focus changes, while non-reading views and sibling memos
         /// incur zero extra commits.
         pub fn window_focused() -> bool;
+        /// Whether the user is currently moving or sizing the native window frame
+        /// (`WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE` on Windows, `NSWindow.inLiveResize` on macOS).
+        /// Always `false` elsewhere, including headless runtimes.
+        pub fn window_resizing() -> bool;
         /// The programmatic pointer mode currently applied by this window
         /// ([`PointerMode`](crate::PointerMode), requested via
         /// [`Tx::set_pointer_mode`](crate::Tx::set_pointer_mode)).

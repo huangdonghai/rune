@@ -15,6 +15,7 @@ macro_rules! measurement {
             double_click_interval: $core.double_click_interval,
             pointer_locked: $core.pointer_locked(),
             window_focused: $core.host.window_focused == Some(true),
+            window_resizing: $core.host.window_resizing,
             pointer_mode: $core.pointer_mode(),
             // The window's controls are in its points; the view's are over the zoom.
             titlebar_inset: $core.host.titlebar_inset / $core.host.zoom.k,

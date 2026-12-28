@@ -241,7 +241,7 @@ impl Measurement<'_> {
             system_hour_cycle: self.system_hour_cycle,
             system_reduced_motion: self.system_reduced_motion,
             double_click_interval: self.double_click_interval,
-            pointer_locked: self.pointer_locked, window_focused: self.window_focused, window_focused_read: std::cell::Cell::new(false),
+            pointer_locked: self.pointer_locked, window_focused: self.window_focused, window_focused_read: std::cell::Cell::new(false), window_resizing: self.window_resizing,
             pointer_mode: self.pointer_mode,
             reduced_motion: self.system_reduced_motion,
             time_scale: self.time_scale,

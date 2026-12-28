@@ -173,6 +173,10 @@ pub struct Tx {
     #[doc(hidden)] pub window_key: Option<Rc<str>>,
     /// Confirmed maximized state of the host window (`Tx::window_maximized`).
     #[doc(hidden)] pub window_maximized: bool,
+    /// Current window content size in view points (`Tx::window_size`).
+    #[doc(hidden)] pub window_size: (f32, f32),
+    /// Whether the host is in a native window resize/move drag (`Tx::window_resizing`).
+    #[doc(hidden)] pub window_resizing: bool,
     /// Platform-applied programmatic pointer mode (`Tx::pointer_mode`).
     #[doc(hidden)] pub pointer_mode: crate::PointerMode,
     /// Programmatic pointer mode requested during this handler or `poll` (`Tx::set_pointer_mode`).
@@ -277,7 +281,7 @@ impl Tx {
             press_activation: _, press_point: _, mods: _, key_modifier_state: _,
             key_platform: _, focus_visible: _, keyboard_focus_only: _,
             keyboard_cues_latched: _, assistive: _, system_screen_reader: _, window_hidden: _, open_urls_natively: _, window_key: _,
-            window_maximized: _, pointer_mode: _, raw_pointer: _, by_keys: _, selection: _,
+            window_maximized: _, window_size: _, window_resizing: _, pointer_mode: _, raw_pointer: _, by_keys: _, selection: _,
             local_only: _, frame_id: _, clock: _, wall_time_ns: _, t: _, scale: _,
             press_clicks: _, double_click_interval: _,
             commit, motion, follow_edge, asked_motion, polled_change, color_motion,

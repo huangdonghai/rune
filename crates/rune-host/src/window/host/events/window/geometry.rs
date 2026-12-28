@@ -530,6 +530,16 @@ impl Host {
             return;
         }
         let asked = FrameMove::take_jump(&mut self.frame_move, viewport);
+        #[cfg(target_os = "windows")]
+        let live_resizing = crate::platform::win32::in_size_move(&l.window);
+        #[cfg(target_os = "macos")]
+        let live_resizing = crate::platform::macos::in_live_resize(&l.window);
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let live_resizing = {
+            let _ = &l.window;
+            false
+        };
+        app.rt_mut().set_window_resizing(live_resizing);
         if asked { app.rt_mut().step_viewport(viewport, scale) } else { app.rt_mut().set_viewport(viewport, scale) }
         // Interactive edge drags (`inLiveResize`) and AppKit frame animations (such as zoom /
         // un-zoom via `-[NSWindow zoom:]` / `setFrame:display:animate:YES`, where `inLiveResize`

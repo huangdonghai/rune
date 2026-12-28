@@ -63,6 +63,18 @@ impl RuntimeCore {
         if self.change_viewport(viewport, scale) { self.commit.set_viewport_stepped(false); }
     }
 
+    /// Updates whether the host reports a live native window resize/move drag
+    /// (`Cx::window_resizing`), dirtying the view when the flag flips.
+    #[doc(hidden)]
+    pub fn set_window_resizing(&mut self, resizing: bool) -> bool {
+        if self.host.window_resizing == resizing {
+            return false;
+        }
+        self.host.window_resizing = resizing;
+        self.commit.dirty = true;
+        true
+    }
+
     /// The viewport one frame of the window's own resize animation moved it to. Unlike a
     /// user's resize it doesn't land running motion: content at rest follows the window and
     /// springs keep going.

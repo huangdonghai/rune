@@ -342,7 +342,20 @@ impl Host {
         } else {
             (None, None)
         };
-        #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+        #[cfg(target_os = "windows")]
+        let transient_outcome = self.transient.parent.as_ref().map(|parent| {
+            match crate::platform::win32::transient_parent_hwnd(parent, self.native_handle.key()) {
+                Ok(_) => crate::TransientOutcome::Applied,
+                Err(outcome) => outcome,
+            }
+        });
+        #[cfg(all(target_os = "macos", not(target_os = "ios")))]
+        let transient_outcome = self.transient.parent.as_ref().map(|_| crate::TransientOutcome::Unsupported);
+        #[cfg(not(any(
+            all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))),
+            target_os = "windows",
+            target_os = "macos",
+        )))]
         let transient_outcome = self.transient.parent.as_ref().map(|_| crate::TransientOutcome::Unsupported);
         self.native_handle.set_transient_outcome(transient_outcome);
         #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")), feature = "x11"))]
@@ -776,6 +789,8 @@ impl Host {
         self.sync_subpixel_order();
         self.sync_keep_awake(); self.sync_shortcuts_inhibit_visibility();
         self.sync_window_opacity_on_create();
+        #[cfg(target_os = "windows")]
+        self.apply_windows_modal_parent();
         self.apply_placement(event_loop);
         #[cfg(target_os = "macos")]
         if visible && let Some(w) = &mut self.win && w.native.panel.is_some() { w.show(focus); }

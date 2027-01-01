@@ -1,6 +1,7 @@
 //! Win32 pieces winit 0.30 doesn't expose, for overlays.
 
 use rune_win32::Win32::Foundation::{HWND, POINT};
+use rune_win32::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use rune_win32::Win32::UI::WindowsAndMessaging::*;
 use winit::platform::windows::WindowExtWindows;
 
@@ -108,6 +109,46 @@ mod hide_now;
 
 #[doc(hidden)] pub fn hwnd(window: &winit::window::Window) -> Option<HWND> {
     window.win32_hwnd().map(|h| h as HWND)
+}
+
+/// Resolves an in-process transient parent handle to its live Win32 `HWND`.
+#[doc(hidden)] pub fn transient_parent_hwnd(
+    parent: &crate::TransientParent,
+    child_key: &str,
+) -> Result<HWND, crate::TransientOutcome> {
+    match parent {
+        crate::TransientParent::Window(handle) => {
+            if handle.key() == child_key {
+                return Err(crate::TransientOutcome::ParentGone);
+            }
+            let Some(window) = handle.native_window() else {
+                return Err(crate::TransientOutcome::ParentGone);
+            };
+            let Some(hwnd) = hwnd(&window) else {
+                return Err(crate::TransientOutcome::Unsupported);
+            };
+            if !is_live_hwnd(hwnd) {
+                return Err(crate::TransientOutcome::ParentGone);
+            }
+            Ok(hwnd)
+        }
+        _ => Err(crate::TransientOutcome::Unsupported),
+    }
+}
+
+/// Enables or disables input to a live Win32 window.
+#[allow(unsafe_code)]
+#[doc(hidden)] pub fn enable_window_hwnd(hwnd: HWND, enabled: bool) {
+    if !is_live_hwnd(hwnd) {
+        return;
+    }
+    // SAFETY: `hwnd` was checked to name a live top-level window owned by this thread.
+    unsafe {
+        let _ = EnableWindow(hwnd, i32::from(enabled));
+        if enabled && IsWindowVisible(hwnd) != 0 {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
 }
 
 /// Whether `hwnd` currently identifies an existing Win32 window (`IsWindow != 0`).

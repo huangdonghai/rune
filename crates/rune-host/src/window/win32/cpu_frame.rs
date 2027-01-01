@@ -646,6 +646,7 @@ impl Host {
         install_cpu_win(self, window, a11y, native, init);
         self.sync_keep_awake(); self.sync_shortcuts_inhibit_visibility();
         self.sync_window_opacity_on_create();
+        self.apply_windows_modal_parent();
         self.apply_placement(event_loop);
         if !self.announce_created(false) {
             return Ok(());

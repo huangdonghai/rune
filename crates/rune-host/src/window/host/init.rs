@@ -660,6 +660,8 @@ impl Host {
             #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
             deferred_flash_close: Default::default(),
             transient,
+            #[cfg(target_os = "windows")]
+            windows_modal_parent: std::cell::Cell::new(0),
             open_inactive,
             reopen,
             shared,

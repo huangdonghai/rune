@@ -192,6 +192,9 @@ use init::{HostInit, HostWaker};
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     #[doc(hidden)] pub deferred_flash_close: crate::platform::wayland::flash::CloseDefer,
     #[doc(hidden)] pub transient: crate::window::spec::TransientSpec,
+    /// Win32 parent `HWND` disabled by this modal window, restored on teardown.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)] pub windows_modal_parent: std::cell::Cell<isize>,
     /// `App::open_inactive`: the first open leaves focus where it is.
     #[doc(hidden)] pub open_inactive: bool,
     /// Opening mode (`App::maximized`, `App::full_screen`) and restored frame across recreation.
@@ -289,6 +292,23 @@ use init::{HostInit, HostWaker};
 }
 
 impl Host {
+    /// Disables the Win32 parent for a modal window once its native window exists.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)] pub fn apply_windows_modal_parent(&mut self) {
+        if self.windows_modal_parent.get() != 0 || !self.transient.is_modal() {
+            return;
+        }
+        let Some(parent) = self.transient.parent.as_ref() else {
+            return;
+        };
+        if let Ok(hwnd) =
+            crate::platform::win32::transient_parent_hwnd(parent, self.native_handle.key())
+        {
+            crate::platform::win32::enable_window_hwnd(hwnd, false);
+            self.windows_modal_parent.set(hwnd as isize);
+        }
+    }
+
     /// Notes live user input reaching this window so an opt-in `App::ambient_fps` or
     /// `App::unfocused_fps` cap lifts immediately on the next display refresh and active
     /// `FrameEncoded::input_to_frame` consumers track per-window dispatch latency.

@@ -185,6 +185,13 @@ impl Host {
         let (own_frame, forced_native_frame) = crate::titlebar::linux::choose_frame(event_loop, self.titlebar);
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         if own_frame { attrs = attrs.with_decorations(false); }
+        #[cfg(target_os = "windows")]
+        if let Some(parent) = self.transient.parent.as_ref()
+            && let Ok(hwnd) = crate::platform::win32::transient_parent_hwnd(parent, self.native_handle.key())
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_owner_window(hwnd as isize);
+        }
         let chrome = frame_chrome(self.chrome, self.titlebar, self.app.rt().titlebar_set());
         #[cfg(target_os = "macos")]
         let attrs = self.macos_window.apply_attributes(attrs, self.options.borderless, chrome.full_size_content);

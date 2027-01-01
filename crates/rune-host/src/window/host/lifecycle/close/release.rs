@@ -51,6 +51,8 @@ impl Host {
             self.app.rt_mut().set_has_native_menubar(false);
         }
         self.native_handle.clear_minimized_state();
+        #[cfg(target_os = "windows")]
+        self.restore_windows_modal_parent();
         self.win = None;
         self.app.rt_mut().set_render_tier(None);
         self.sync_gpu_adapter_info(None);

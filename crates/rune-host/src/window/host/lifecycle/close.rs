@@ -82,6 +82,8 @@ impl Host {
         if self.keep_running {
             self.record_live_window_state();
         }
+        #[cfg(target_os = "windows")]
+        self.restore_windows_modal_parent();
         // Off the screen first: the close looks done at once and `on_close` runs unseen.
         if !ends && let Some(w) = self.shown_win() { w.hide(); }
         crate::marks::mark("window.close.hidden");
@@ -317,6 +319,8 @@ impl Host {
     /// Marks this host permanently finished, closing its `WindowHandle` and `AppHandle` queues
     /// so queued and subsequent requests drop instead of waking a dead slot.
     #[doc(hidden)] pub fn finish_host(&mut self) {
+        #[cfg(target_os = "windows")]
+        self.restore_windows_modal_parent();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(window) = self.native_handle.native_window() {
             crate::window::shell_hooks::taskbar_remove_window(&window);
@@ -362,6 +366,8 @@ impl Host {
             result,
         );
         if finished {
+            #[cfg(target_os = "windows")]
+            self.restore_windows_modal_parent();
             self.recover_wake.disconnect();
             self.idle_inhibit.release(); self.release_shortcuts_inhibit();
             self.reset_frame_hold();
@@ -381,10 +387,21 @@ impl Host {
         }
     }
 
+    /// Re-enables the Win32 parent disabled by a modal window, if this host disabled one.
+    #[cfg(target_os = "windows")]
+    fn restore_windows_modal_parent(&self) {
+        let parent = self.windows_modal_parent.replace(0);
+        if parent != 0 {
+            crate::platform::win32::enable_window_hwnd(parent as _, true);
+        }
+    }
+
     /// Detaches `self.native_handle` from a released or destroyed native window so queries
     /// (`placement`, `display`, `scale`, `with_raw_handle`, etc.) treat it as closed immediately
     /// even when `self.win` is intentionally kept alive for fast exit after `destroy_window_now`.
     #[doc(hidden)] pub fn clear_native_handle(&self) {
+        #[cfg(target_os = "windows")]
+        self.restore_windows_modal_parent();
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(window) = self.native_handle.native_window() {
             crate::window::shell_hooks::taskbar_remove_window(&window);
